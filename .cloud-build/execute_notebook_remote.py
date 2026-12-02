@@ -15,7 +15,7 @@
 
 """Methods to run a notebook on Google Cloud Build"""
 
-from re import sub
+import pathlib
 from typing import Optional
 
 import google.auth
@@ -25,9 +25,11 @@ from google.cloud.aiplatform import utils
 from google.cloud.devtools import cloudbuild_v1
 from google.cloud.devtools.cloudbuild_v1.types import Source, StorageSource
 from google.protobuf import duration_pb2
-from yaml.loader import FullLoader
 
-CLOUD_BUILD_FILEPATH = ".cloud-build/notebook-execution-test-cloudbuild-single.yaml"
+CLOUD_BUILD_FILEPATH = (
+    pathlib.Path(__file__).resolve().parent
+    / "notebook-execution-test-cloudbuild-single.yaml"
+)
 SERVICE_BASE_PATH = "cloudbuild.googleapis.com"
 
 
@@ -43,9 +45,10 @@ def execute_notebook_remote(
     python_version: Optional[str] = None
 ) -> operation.Operation:
     """Create and execute a single notebook on Google Cloud Build"""
-    # Load build steps from YAML
+    # Load build steps from trusted YAML co-located with this script
 
-    cloudbuild_config = yaml.load(open(CLOUD_BUILD_FILEPATH), Loader=FullLoader)
+    with open(CLOUD_BUILD_FILEPATH, encoding="utf-8") as f:
+        cloudbuild_config = yaml.safe_load(f)
 
     substitutions = {
         "_PYTHON_IMAGE": container_uri,

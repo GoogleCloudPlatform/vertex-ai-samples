@@ -5,40 +5,139 @@ steps:
     args:
     - -c
     - gcloud config list --quiet
-  # Check the Python version
-  - name: ${_PYTHON_IMAGE}
-    entrypoint: /bin/sh
-    args:
-    - -c
-    - python3 .cloud-build/CheckPythonVersion.py -q
-  # Fetch full repo for diff purposes
+  # Fetch full repo for diff purposes and extract trusted .cloud-build/ from the base branch
   - name: gcr.io/cloud-builders/git
-    args: [fetch, --unshallow, --quiet]
-  # Create a virtual environment
+    entrypoint: /bin/sh
+    args:
+    - -c
+    - |
+      set -eu
+      BASE_BRANCH="$${FORCED_BASE_BRANCH:-}"
+      if [ -z "$$BASE_BRANCH" ]; then
+        BASE_BRANCH="main"
+      fi
+      case "$$BASE_BRANCH" in
+        -*|*..*|*" "*|*"~"*)
+          echo "Error: invalid base branch: $$BASE_BRANCH" >&2
+          exit 1
+          ;;
+      esac
+      if [ -f "$$(git rev-parse --git-dir)/shallow" ]; then
+        git fetch --unshallow --quiet
+      fi
+      git fetch --quiet -- origin "+refs/heads/$$BASE_BRANCH:refs/remotes/origin/$$BASE_BRANCH"
+      TRUSTED_COMMIT="$$(git rev-parse --verify "refs/remotes/origin/$$BASE_BRANCH^{commit}")"
+      echo "Extracting trusted .cloud-build/ from origin/$$BASE_BRANCH ($$TRUSTED_COMMIT)"
+      rm -rf /trusted-cloud-build/.cloud-build /trusted-cloud-build/cloud-build.tar
+      mkdir -p /trusted-cloud-build
+      git archive --format=tar --output=/trusted-cloud-build/cloud-build.tar "$$TRUSTED_COMMIT" -- .cloud-build
+      tar -xf /trusted-cloud-build/cloud-build.tar -C /trusted-cloud-build
+      rm -f /trusted-cloud-build/cloud-build.tar
+    env:
+    - 'FORCED_BASE_BRANCH=${_FORCED_BASE_BRANCH}'
+    volumes:
+    - name: trusted_cloud_build
+      path: /trusted-cloud-build
+  # Check the Python version using the trusted base-branch script
   - name: ${_PYTHON_IMAGE}
     entrypoint: /bin/sh
     args:
     - -c
-    - python3 -m venv workspace/env
-  # Install Python dependencies
+    - cd /trusted-cloud-build && python3 /trusted-cloud-build/.cloud-build/CheckPythonVersion.py -q
+    volumes:
+    - name: trusted_cloud_build
+      path: /trusted-cloud-build
+  # Create a virtual environment outside the PR workspace
   - name: ${_PYTHON_IMAGE}
     entrypoint: /bin/sh
     args:
     - -c
-    - . workspace/env/bin/activate &&
-      python3 -m pip -q install -U pip &&
-      python3 -m pip -q install -U -r .cloud-build/requirements.txt
-  # Install Python dependencies and run testing script
-  # TODO: Only pass in private_pool_id if it is set
+    - cd /trusted-cloud-build && python3 -m venv /trusted-cloud-build/env
+    volumes:
+    - name: trusted_cloud_build
+      path: /trusted-cloud-build
+  # Install Python dependencies from the trusted base-branch requirements.txt
   - name: ${_PYTHON_IMAGE}
     entrypoint: /bin/sh
     args:
     - -c
     - |
-      . workspace/env/bin/activate &&
-      python3 .cloud-build/execute_changed_notebooks_cli.py --test_paths_file "${_TEST_PATHS_FILE}" --base_branch "${_FORCED_BASE_BRANCH}" --container_uri ${_PYTHON_IMAGE} --staging_bucket ${_GCS_STAGING_BUCKET}  --artifacts_bucket ${_GCS_STAGING_BUCKET}/executed_notebooks/PR_${_PR_NUMBER}/BUILD_${BUILD_ID} --variable_project_id ${PROJECT_ID} --variable_region ${_GCP_REGION} --variable_service_account ${_GCP_SERVICE_ACCOUNT} --variable_vpc_network "${_GCP_VPC_NETWORK_NAME}" `if [ ! -z "${_PRIVATE_POOL_NAME}" ]; then echo "--private_pool_id ${_PRIVATE_POOL_NAME}"; fi` --build_id ${BUILD_ID} --test_percent=${_TEST_PERCENT} --concurrent_notebooks=${_CONCURRENT_NOTEBOOKS} --run_first_file=${_RUN_FIRST_FILE}
+      set -e
+      cd /trusted-cloud-build
+      . /trusted-cloud-build/env/bin/activate
+      python3 -m pip -q install -U pip
+      python3 -m pip -q install -U -r /trusted-cloud-build/.cloud-build/requirements.txt
+    volumes:
+    - name: trusted_cloud_build
+      path: /trusted-cloud-build
+  # Run testing script from the trusted base branch
+  - name: ${_PYTHON_IMAGE}
+    entrypoint: /bin/sh
+    args:
+    - -c
+    - |
+      set -e
+      . /trusted-cloud-build/env/bin/activate
+      set -u
+      TEST_PATHS_FILE="$${TEST_PATHS_FILE_ENV:-}"
+      case "$$TEST_PATHS_FILE" in
+        *../*|*/..|..)
+          echo "Error: invalid _TEST_PATHS_FILE path: $$TEST_PATHS_FILE" >&2
+          exit 1
+          ;;
+        .cloud-build/*|./.cloud-build/*)
+          TEST_PATHS_FILE="/trusted-cloud-build/$${TEST_PATHS_FILE#./}"
+          ;;
+      esac
+      RUN_FIRST_FILE="$${RUN_FIRST_FILE_ENV:-}"
+      case "$$RUN_FIRST_FILE" in
+        *../*|*/..|..)
+          echo "Error: invalid _RUN_FIRST_FILE path: $$RUN_FIRST_FILE" >&2
+          exit 1
+          ;;
+        .cloud-build/*|./.cloud-build/*)
+          RUN_FIRST_FILE="/trusted-cloud-build/$${RUN_FIRST_FILE#./}"
+          ;;
+      esac
+      set -- \
+        --test_paths_file "$$TEST_PATHS_FILE" \
+        --base_branch "$${FORCED_BASE_BRANCH:-}" \
+        --container_uri "$${PYTHON_IMAGE_ENV:-}" \
+        --staging_bucket "$${GCS_STAGING_BUCKET_ENV:-}" \
+        --artifacts_bucket "$${GCS_STAGING_BUCKET_ENV:-}/executed_notebooks/PR_$${PR_NUMBER_ENV:-}/BUILD_$${BUILD_ID_ENV:-}" \
+        --variable_project_id "$${PROJECT_ID_ENV:-}" \
+        --variable_region "$${GCP_REGION_ENV:-}" \
+        --variable_service_account "$${GCP_SERVICE_ACCOUNT_ENV:-}" \
+        --variable_vpc_network "$${GCP_VPC_NETWORK_NAME_ENV:-}" \
+        --build_id "$${BUILD_ID_ENV:-}" \
+        --test_percent="$${TEST_PERCENT_ENV:-}" \
+        --concurrent_notebooks="$${CONCURRENT_NOTEBOOKS_ENV:-}"
+      if [ -n "$${PRIVATE_POOL_NAME_ENV:-}" ]; then
+        set -- "$$@" --private_pool_id "$$PRIVATE_POOL_NAME_ENV"
+      fi
+      if [ -n "$$RUN_FIRST_FILE" ]; then
+        set -- "$$@" --run_first_file "$$RUN_FIRST_FILE"
+      fi
+      python3 /trusted-cloud-build/.cloud-build/execute_changed_notebooks_cli.py "$$@"
     env:
     - 'IS_TESTING=1'
+    - 'TEST_PATHS_FILE_ENV=${_TEST_PATHS_FILE}'
+    - 'RUN_FIRST_FILE_ENV=${_RUN_FIRST_FILE}'
+    - 'FORCED_BASE_BRANCH=${_FORCED_BASE_BRANCH}'
+    - 'PYTHON_IMAGE_ENV=${_PYTHON_IMAGE}'
+    - 'GCS_STAGING_BUCKET_ENV=${_GCS_STAGING_BUCKET}'
+    - 'PR_NUMBER_ENV=${_PR_NUMBER}'
+    - 'BUILD_ID_ENV=${BUILD_ID}'
+    - 'PROJECT_ID_ENV=${PROJECT_ID}'
+    - 'GCP_REGION_ENV=${_GCP_REGION}'
+    - 'GCP_SERVICE_ACCOUNT_ENV=${_GCP_SERVICE_ACCOUNT}'
+    - 'GCP_VPC_NETWORK_NAME_ENV=${_GCP_VPC_NETWORK_NAME}'
+    - 'PRIVATE_POOL_NAME_ENV=${_PRIVATE_POOL_NAME}'
+    - 'TEST_PERCENT_ENV=${_TEST_PERCENT}'
+    - 'CONCURRENT_NOTEBOOKS_ENV=${_CONCURRENT_NOTEBOOKS}'
+    volumes:
+    - name: trusted_cloud_build
+      path: /trusted-cloud-build
 timeout: 86400s
 options:
   pool:
