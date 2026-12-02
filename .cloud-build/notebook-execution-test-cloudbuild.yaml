@@ -12,7 +12,7 @@ steps:
     - -c
     - |
       set -eu
-      BASE_BRANCH="${_FORCED_BASE_BRANCH}"
+      BASE_BRANCH="$${FORCED_BASE_BRANCH:-}"
       if [ -z "$$BASE_BRANCH" ]; then
         BASE_BRANCH="main"
       fi
@@ -33,6 +33,8 @@ steps:
       git archive --format=tar --output=/trusted-cloud-build/cloud-build.tar "$$TRUSTED_COMMIT" -- .cloud-build
       tar -xf /trusted-cloud-build/cloud-build.tar -C /trusted-cloud-build
       rm -f /trusted-cloud-build/cloud-build.tar
+    env:
+    - 'FORCED_BASE_BRANCH=${_FORCED_BASE_BRANCH}'
     volumes:
     - name: trusted_cloud_build
       path: /trusted-cloud-build
@@ -77,7 +79,7 @@ steps:
       set -e
       . /trusted-cloud-build/env/bin/activate
       set -u
-      TEST_PATHS_FILE="${_TEST_PATHS_FILE}"
+      TEST_PATHS_FILE="$${TEST_PATHS_FILE_ENV:-}"
       case "$$TEST_PATHS_FILE" in
         *../*|*/..|..)
           echo "Error: invalid _TEST_PATHS_FILE path: $$TEST_PATHS_FILE" >&2
@@ -87,7 +89,7 @@ steps:
           TEST_PATHS_FILE="/trusted-cloud-build/$${TEST_PATHS_FILE#./}"
           ;;
       esac
-      RUN_FIRST_FILE="${_RUN_FIRST_FILE}"
+      RUN_FIRST_FILE="$${RUN_FIRST_FILE_ENV:-}"
       case "$$RUN_FIRST_FILE" in
         *../*|*/..|..)
           echo "Error: invalid _RUN_FIRST_FILE path: $$RUN_FIRST_FILE" >&2
@@ -99,19 +101,19 @@ steps:
       esac
       set -- \
         --test_paths_file "$$TEST_PATHS_FILE" \
-        --base_branch "${_FORCED_BASE_BRANCH}" \
-        --container_uri "${_PYTHON_IMAGE}" \
-        --staging_bucket "${_GCS_STAGING_BUCKET}" \
-        --artifacts_bucket "${_GCS_STAGING_BUCKET}/executed_notebooks/PR_${_PR_NUMBER}/BUILD_${BUILD_ID}" \
-        --variable_project_id "${PROJECT_ID}" \
-        --variable_region "${_GCP_REGION}" \
-        --variable_service_account "${_GCP_SERVICE_ACCOUNT}" \
-        --variable_vpc_network "${_GCP_VPC_NETWORK_NAME}" \
-        --build_id "${BUILD_ID}" \
-        --test_percent="${_TEST_PERCENT}" \
-        --concurrent_notebooks="${_CONCURRENT_NOTEBOOKS}"
-      if [ -n "${_PRIVATE_POOL_NAME}" ]; then
-        set -- "$$@" --private_pool_id "${_PRIVATE_POOL_NAME}"
+        --base_branch "$${FORCED_BASE_BRANCH:-}" \
+        --container_uri "$${PYTHON_IMAGE_ENV:-}" \
+        --staging_bucket "$${GCS_STAGING_BUCKET_ENV:-}" \
+        --artifacts_bucket "$${GCS_STAGING_BUCKET_ENV:-}/executed_notebooks/PR_$${PR_NUMBER_ENV:-}/BUILD_$${BUILD_ID_ENV:-}" \
+        --variable_project_id "$${PROJECT_ID_ENV:-}" \
+        --variable_region "$${GCP_REGION_ENV:-}" \
+        --variable_service_account "$${GCP_SERVICE_ACCOUNT_ENV:-}" \
+        --variable_vpc_network "$${GCP_VPC_NETWORK_NAME_ENV:-}" \
+        --build_id "$${BUILD_ID_ENV:-}" \
+        --test_percent="$${TEST_PERCENT_ENV:-}" \
+        --concurrent_notebooks="$${CONCURRENT_NOTEBOOKS_ENV:-}"
+      if [ -n "$${PRIVATE_POOL_NAME_ENV:-}" ]; then
+        set -- "$$@" --private_pool_id "$$PRIVATE_POOL_NAME_ENV"
       fi
       if [ -n "$$RUN_FIRST_FILE" ]; then
         set -- "$$@" --run_first_file "$$RUN_FIRST_FILE"
@@ -119,6 +121,20 @@ steps:
       python3 /trusted-cloud-build/.cloud-build/execute_changed_notebooks_cli.py "$$@"
     env:
     - 'IS_TESTING=1'
+    - 'TEST_PATHS_FILE_ENV=${_TEST_PATHS_FILE}'
+    - 'RUN_FIRST_FILE_ENV=${_RUN_FIRST_FILE}'
+    - 'FORCED_BASE_BRANCH=${_FORCED_BASE_BRANCH}'
+    - 'PYTHON_IMAGE_ENV=${_PYTHON_IMAGE}'
+    - 'GCS_STAGING_BUCKET_ENV=${_GCS_STAGING_BUCKET}'
+    - 'PR_NUMBER_ENV=${_PR_NUMBER}'
+    - 'BUILD_ID_ENV=${BUILD_ID}'
+    - 'PROJECT_ID_ENV=${PROJECT_ID}'
+    - 'GCP_REGION_ENV=${_GCP_REGION}'
+    - 'GCP_SERVICE_ACCOUNT_ENV=${_GCP_SERVICE_ACCOUNT}'
+    - 'GCP_VPC_NETWORK_NAME_ENV=${_GCP_VPC_NETWORK_NAME}'
+    - 'PRIVATE_POOL_NAME_ENV=${_PRIVATE_POOL_NAME}'
+    - 'TEST_PERCENT_ENV=${_TEST_PERCENT}'
+    - 'CONCURRENT_NOTEBOOKS_ENV=${_CONCURRENT_NOTEBOOKS}'
     volumes:
     - name: trusted_cloud_build
       path: /trusted-cloud-build
