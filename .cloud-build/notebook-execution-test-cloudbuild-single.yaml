@@ -10,29 +10,45 @@ steps:
     entrypoint: /bin/sh
     args:
     - -c
-    - ${_PYTHON_VERSION} .cloud-build/CheckPythonVersion.py -q
-  # Create a virtual environment
+    - cd /trusted-env && ${_PYTHON_VERSION} /workspace/.cloud-build/CheckPythonVersion.py -q
+    volumes:
+    - name: trusted_env
+      path: /trusted-env
+  # Create a virtual environment outside the PR workspace
   - name: ${_PYTHON_IMAGE}
     entrypoint: /bin/sh
     args:
     - -c
-    - ${_PYTHON_VERSION} -m venv workspace/env
+    - cd /trusted-env && ${_PYTHON_VERSION} -m venv /trusted-env/env
+    volumes:
+    - name: trusted_env
+      path: /trusted-env
   # Install Python dependencies
   - name: ${_PYTHON_IMAGE}
     entrypoint: /bin/sh
     args:
     - -c
-    - . workspace/env/bin/activate &&
-      python -m pip -q install -U pip &&
-      python -m pip -q install -U -r .cloud-build/requirements.txt
-  # Install Python dependencies and run testing script
+    - |
+      set -e
+      cd /trusted-env
+      . /trusted-env/env/bin/activate
+      python -m pip -q install -U pip
+      python -m pip -q install -U -r /workspace/.cloud-build/requirements.txt
+    volumes:
+    - name: trusted_env
+      path: /trusted-env
+  # Run testing script
   - name: ${_PYTHON_IMAGE}
     entrypoint: /bin/sh
     args:
     - -c
     - |
-      . workspace/env/bin/activate &&
-      python .cloud-build/execute_notebook_cli.py --notebook_source "${_NOTEBOOK_GCS_URI}" --output_file_or_uri "${_NOTEBOOK_OUTPUT_GCS_URI}"
+      set -e
+      . /trusted-env/env/bin/activate
+      python /workspace/.cloud-build/execute_notebook_cli.py --notebook_source "${_NOTEBOOK_GCS_URI}" --output_file_or_uri "${_NOTEBOOK_OUTPUT_GCS_URI}"
     env:
     - 'IS_TESTING=1'
+    volumes:
+    - name: trusted_env
+      path: /trusted-env
 timeout: 86400s
