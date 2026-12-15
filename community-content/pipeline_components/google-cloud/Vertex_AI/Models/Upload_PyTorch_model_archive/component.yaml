@@ -147,7 +147,7 @@ implementation:
       model_archive_local_path=./model-store/model.mar
 
       # Downloading the model archive from GCS
-      # TODO: Fix gsutil bugs (requires project ID, has auth issues) and use gsutil instead.
+      # TODO: Resolve project ID and auth issues to use gcloud storage instead.
       # gcloud storage cp "$model_archive_uri" "$model_archive_local_path"
       pip install google-cloud-storage
       python -c '
