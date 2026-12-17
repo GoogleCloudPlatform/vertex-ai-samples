@@ -28,8 +28,8 @@ implementation:
                 mkdir -p "$(dirname "$output_path")"
                 gcloud storage cp --recursive "$uri" "$output_path"
             else
-                mkdir -p "$output_path" # When source path is a directory, gsutil requires the destination to also be a directory
-                gcloud storage rsync --recursive "$uri" "$output_path" # gsutil cp has different path handling than Linux cp. It always puts the source directory (name) inside the destination directory. gsutil rsync does not have that problem.
+                mkdir -p "$output_path" # Ensure the destination directory exists when the source path is a directory
+                gcloud storage rsync --recursive "$uri" "$output_path" # gcloud storage cp places the source directory inside an existing destination directory; gcloud storage rsync copies its contents directly.
             fi
         - inputValue: GCS path
         - outputPath: Data
