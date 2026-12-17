@@ -57,11 +57,6 @@ RUN wget https://raw.githubusercontent.com/GoogleCloudPlatform/vertex-ai-samples
 RUN wget -q https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-430.0.0-linux-x86.tar.gz
 RUN tar xzf google-cloud-cli-430.0.0-linux-x86.tar.gz
 RUN ./google-cloud-sdk/install.sh -q
-# Make sure gsutil will use the default service account.
-RUN echo '[GoogleCompute]\nservice_account = default' > /etc/boto.cfg
-
-# Install deps and install gsutil.
-RUN pip install gsutil==5.27
 
 # When building colmap in colab, the link error "undefined reference.
 # to '_glapi_tls_Current'" happens. A solution is to install "libglvnd"
