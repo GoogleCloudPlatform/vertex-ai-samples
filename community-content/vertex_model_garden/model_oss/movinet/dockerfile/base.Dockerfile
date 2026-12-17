@@ -28,8 +28,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 RUN wget -q https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-430.0.0-linux-x86.tar.gz
 RUN tar xzf google-cloud-cli-430.0.0-linux-x86.tar.gz
 RUN ./google-cloud-sdk/install.sh -q
-# Make sure gsutil will use the default service account.
-RUN echo '[GoogleCompute]\nservice_account = default' > /etc/boto.cfg
 
 
 # Install required libs.
