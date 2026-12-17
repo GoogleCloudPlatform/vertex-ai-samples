@@ -23,7 +23,7 @@ RUN apt-get update &&  apt-get install -y \
     apt-get update && apt-get install -y \
     gcc-9 g++-9 apt-transport-https ca-certificates gnupg curl
 
-# Install gcloud tools for gsutil as well as debugging
+# Install gcloud tools for gcloud storage as well as debugging
 RUN echo "deb [signed-by=/usr/share/keyrings/cloud.google.gpg] http://packages.cloud.google.com/apt cloud-sdk main" | \
     tee -a /etc/apt/sources.list.d/google-cloud-sdk.list && \
     curl https://packages.cloud.google.com/apt/doc/apt-key.gpg | \
