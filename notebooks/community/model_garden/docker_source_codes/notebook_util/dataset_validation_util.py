@@ -88,7 +88,17 @@ def download_gcs_uri_to_local(
 
   Returns:
     Local path to target folder/file.
+
+  Raises:
+    ValueError: If gcs_uri does not start with gs://.
   """
+  # gcloud storage cp does not support local-to-local copies; validate before
+  # PartialState() so all ranks fail fast instead of hanging at the barrier.
+  if not is_gcs_path(gcs_uri):
+    raise ValueError(
+        f"Expected a GCS URI starting with {GCS_URI_PREFIX!r}, got:"
+        f" {gcs_uri!r}."
+    )
   target = os.path.join(
       destination_dir,
       os.path.basename(os.path.normpath(gcs_uri)),
@@ -103,10 +113,10 @@ def download_gcs_uri_to_local(
     if not os.path.exists(destination_dir):
       os.mkdir(destination_dir)
     subprocess.check_output([
-        "gsutil",
-        "-m",
+        "gcloud",
+        "storage",
         "cp",
-        "-r",
+        "--recursive",
         gcs_uri,
         destination_dir,
     ])
