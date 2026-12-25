@@ -4,7 +4,7 @@ dllogger@git+https://github.com/NVIDIA/dllogger@v1.0.0
 immutabledict==4.2.1
 protobuf==5.29.6
 opencv-python-headless==4.11.0.86
-docutils==0.16
+docutils==0.23.1
 urllib3==2.7.0
 google-cloud-storage==3.0.0
 retrying
